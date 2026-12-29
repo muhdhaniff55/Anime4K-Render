@@ -90,6 +90,18 @@
       border-color: #22d3ee !important;
       background-color: rgba(34, 211, 238, 0.06) !important;
     }
+
+    /* Fullscreen: CSS fill, works where the Fullscreen API does not (iPhone) */
+    #viewport.is-fullscreen {
+      position: fixed !important;
+      inset: 0;
+      z-index: 45;
+      width: 100vw;
+      height: 100vh;
+      height: 100dvh;
+      aspect-ratio: auto;
+      background: #000;
+    }
   </style>
 </head>
 <body class="min-h-screen flex flex-col font-sans selection:bg-cyan-500/30 selection:text-cyan-200">
@@ -193,7 +205,7 @@
           <!-- Responsive Video Canvas Viewport with Inside Overlay Controls -->
           <div id="viewport" class="preview-stage relative w-full aspect-video select-none overflow-hidden flex items-center justify-center">
             <!-- WebGL Preview Canvas (renders Upscaled + optional split comparison) -->
-            <canvas id="preview-canvas" class="w-full h-full object-contain block"></canvas>
+            <canvas id="preview-canvas" class="block shrink-0"></canvas>
 
             <!-- Draggable Split Divider Handle (visible when Split Compare is enabled) -->
             <div id="split-divider" class="hidden absolute top-0 bottom-0 w-0.5 bg-cyan-400 shadow-[0_0_12px_rgba(34,211,238,0.9)] cursor-ew-resize z-20" style="left: 50%;">
@@ -285,6 +297,13 @@
                       <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
                       <line x1="23" y1="9" x2="17" y2="15"/>
                       <line x1="17" y1="9" x2="23" y2="15"/>
+                    </svg>
+                  </button>
+
+                  <button id="fullscreen-btn" type="button" aria-label="Toggle fullscreen"
+                          class="p-1.5 rounded-lg hover:bg-white/10 text-slate-200 transition">
+                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>
                     </svg>
                   </button>
 
@@ -1024,8 +1043,14 @@
     function sizePreviewCanvas() {
       const rect = viewport.getBoundingClientRect();
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      previewCanvas.width = Math.max(2, Math.floor(rect.width * dpr));
-      previewCanvas.height = Math.max(2, Math.floor(rect.height * dpr));
+      // Fit the picture inside the viewport without stretching it
+      const aspect = (sourceVideo.videoWidth / sourceVideo.videoHeight) || 16 / 9;
+      const cssW = Math.min(rect.width, rect.height * aspect);
+      const cssH = cssW / aspect;
+      previewCanvas.style.width = `${cssW}px`;
+      previewCanvas.style.height = `${cssH}px`;
+      previewCanvas.width = Math.max(2, Math.floor(cssW * dpr));
+      previewCanvas.height = Math.max(2, Math.floor(cssH * dpr));
       if (previewRenderer && sourceVideo.readyState >= 2) {
         previewRenderer.render(sourceVideo, shaderState, false);
       }
@@ -1092,13 +1117,28 @@
     });
 
     // ---------- Continuous Preview Loop ----------
+    const hasFrameCallback = 'requestVideoFrameCallback' in HTMLVideoElement.prototype;
     function previewLoop() {
       if (previewRenderer && sourceVideo.readyState >= 2 && !sourceVideo.paused && !isRendering) {
         previewRenderer.render(sourceVideo, shaderState, false);
       }
-      rafId = requestAnimationFrame(previewLoop);
+      if (hasFrameCallback) sourceVideo.requestVideoFrameCallback(previewLoop);
+      else rafId = requestAnimationFrame(previewLoop);
     }
     previewLoop();
+
+    // ---------- Fullscreen ----------
+    function setFullscreen(on) {
+      viewport.classList.toggle('is-fullscreen', on);
+      document.body.style.overflow = on ? 'hidden' : '';
+      sizePreviewCanvas();
+    }
+    document.getElementById('fullscreen-btn').addEventListener('click', () => {
+      setFullscreen(!viewport.classList.contains('is-fullscreen'));
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') setFullscreen(false);
+    });
 
     // ---------- Shader Preset & Slider Wiring ----------
     document.querySelectorAll('.preset-btn').forEach(btn => {
