@@ -1,0 +1,1340 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Anime4K WebGL — 4K Video Upscaler</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            bgBase: '#0b0d10',
+            bgCard: '#14171c',
+            bgElevated: '#1a1e26',
+            borderSubtle: '#232833',
+            accentCyan: '#22d3ee',
+            accentIndigo: '#6366f1',
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    /* Custom minimalist dark scrollbars & range sliders */
+    body {
+      background-color: #0b0d10;
+      color: #f3f4f6;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      background: transparent;
+      cursor: pointer;
+    }
+    input[type="range"]::-webkit-slider-runnable-track {
+      height: 5px;
+      border-radius: 9999px;
+      background: #232833;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 9999px;
+      background: #22d3ee;
+      margin-top: -4.5px;
+      border: 2px solid #0b0d10;
+      box-shadow: 0 0 0 1px rgba(34, 211, 238, 0.4);
+      transition: transform 0.12s ease;
+    }
+    input[type="range"]::-webkit-slider-thumb:hover {
+      transform: scale(1.18);
+    }
+    input[type="range"]::-moz-range-track {
+      height: 5px;
+      border-radius: 9999px;
+      background: #232833;
+    }
+    input[type="range"]::-moz-range-thumb {
+      width: 14px;
+      height: 14px;
+      border-radius: 9999px;
+      background: #22d3ee;
+      border: 2px solid #0b0d10;
+    }
+
+    /* Subtle checkerboard for empty canvas background */
+    .preview-stage {
+      background-color: #080a0d;
+      background-image:
+        radial-gradient(circle at 50% 0%, rgba(99, 102, 241, 0.08), transparent 60%);
+    }
+
+    /* Smooth drag-and-drop highlight */
+    .drop-active {
+      border-color: #22d3ee !important;
+      background-color: rgba(34, 211, 238, 0.06) !important;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col font-sans selection:bg-cyan-500/30 selection:text-cyan-200">
+
+  <!-- Toast / Message Container (replaces alert/confirm) -->
+  <div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-2 max-w-sm pointer-events-none"></div>
+
+  <!-- Top Navigation Header -->
+  <header class="border-b border-borderSubtle bg-bgBase/90 backdrop-blur-md sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-cyan-400 to-indigo-500 flex items-center justify-center shadow-lg shadow-cyan-500/15">
+          <svg class="w-5 h-5 text-slate-950" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-base sm:text-lg font-semibold tracking-tight text-white flex items-center gap-2">
+            Anime4K <span class="text-xs font-mono font-medium px-2 py-0.5 rounded-full bg-cyan-500/10 text-cyan-300 border border-cyan-500/25">WebGL</span>
+          </h1>
+          <p class="text-[11px] text-slate-400 hidden sm:block">Client-side GLSL 4K video upscaling inspired by bloc97/Anime4K</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-3">
+        <span id="webgl-badge" class="hidden sm:inline-flex items-center gap-1.5 text-[11px] font-mono px-2.5 py-1 rounded-full bg-bgCard border border-borderSubtle text-slate-300">
+          <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+          Checking GPU...
+        </span>
+        <a href="https://github.com/bloc97/Anime4K" target="_blank" rel="noopener noreferrer"
+           class="text-xs text-slate-300 hover:text-white px-3 py-1.5 rounded-lg bg-bgCard hover:bg-bgElevated border border-borderSubtle transition flex items-center gap-1.5">
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M12 0C5.37 0 0 5.37 0 12c0 5.3 3.438 9.8 8.205 11.387.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222 0 1.606-.015 2.898-.015 3.293 0 .322.216.694.825.576C20.565 21.795 24 17.295 24 12c0-6.63-5.37-12-12-12z"/>
+          </svg>
+          Source
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 flex flex-col gap-6">
+
+    <!-- Local Processing Notice Banner -->
+    <div class="flex items-start sm:items-center gap-3 px-4 py-3 rounded-xl bg-bgCard border border-borderSubtle text-xs text-slate-300">
+      <svg class="w-4 h-4 text-cyan-400 shrink-0 mt-0.5 sm:mt-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+      </svg>
+      <p class="leading-relaxed">
+        <strong class="text-white font-medium">100% Local Processing:</strong> All video decoding, GLSL shader upscaling, and 4K encoding run directly in your browser using WebGL &amp; MediaRecorder—nothing is uploaded. Browser-side 4K rendering runs near real-time (1× playback speed) depending on your GPU.
+      </p>
+    </div>
+
+    <!-- Primary 2-Column Grid -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+      <!-- Left / Main Column: Video Stage & Player (8 cols on lg) -->
+      <div class="lg:col-span-8 flex flex-col gap-4">
+
+        <!-- File Selection / Drop Zone (Visible before a video is loaded) -->
+        <div id="drop-zone"
+             class="relative rounded-2xl border-2 border-dashed border-borderSubtle bg-bgCard hover:border-slate-500 transition-all p-10 sm:p-14 flex flex-col items-center justify-center text-center cursor-pointer group">
+          <input id="file-input" type="file" accept="video/mp4,video/webm,video/quicktime,video/x-matroska,.mp4,.webm,.mov,.mkv,video/*" class="hidden" />
+          <div class="w-16 h-16 rounded-2xl bg-bgElevated border border-borderSubtle flex items-center justify-center mb-5 group-hover:scale-105 group-hover:border-cyan-500/40 transition">
+            <svg class="w-7 h-7 text-cyan-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+              <polyline points="17 8 12 3 7 8"/>
+              <line x1="12" y1="3" x2="12" y2="15"/>
+            </svg>
+          </div>
+          <h2 class="text-lg font-semibold text-white mb-1.5">Select or drop a video file</h2>
+          <p class="text-sm text-slate-400 mb-6 max-w-md">
+            Supports MP4, WebM, MOV, and MKV. Upscale anime &amp; video directly to crisp 4K (3840×2160) with real-time GLSL shaders.
+          </p>
+          <button id="browse-btn" type="button"
+                  class="px-5 py-2.5 rounded-xl bg-gradient-to-r from-cyan-400 to-indigo-500 text-slate-950 font-semibold text-sm hover:opacity-95 active:scale-[0.98] transition shadow-lg shadow-cyan-500/20">
+            Choose Video File
+          </button>
+        </div>
+
+        <!-- Video Preview Stage (Shown once a file is loaded) -->
+        <div id="player-card" class="hidden rounded-2xl bg-bgCard border border-borderSubtle overflow-hidden shadow-2xl">
+          <!-- Stage Header Metadata Bar -->
+          <div class="px-4 py-2.5 border-b border-borderSubtle flex flex-wrap items-center justify-between gap-2 text-xs bg-bgElevated/60">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="w-2 h-2 rounded-full bg-cyan-400 shrink-0"></span>
+              <span id="meta-filename" class="font-medium text-white truncate max-w-[200px] sm:max-w-xs">video.mp4</span>
+              <span id="meta-source-res" class="font-mono text-[11px] px-1.5 py-0.5 rounded bg-bgBase border border-borderSubtle text-slate-300">—</span>
+              <span class="text-slate-500">→</span>
+              <span id="meta-target-res" class="font-mono text-[11px] px-1.5 py-0.5 rounded bg-cyan-500/10 border border-cyan-500/30 text-cyan-300">3840×2160</span>
+            </div>
+            <div class="flex items-center gap-3 text-slate-400 font-mono text-[11px]">
+              <span id="meta-duration">00:00</span>
+              <span id="meta-filesize">0 MB</span>
+              <button id="replace-file-btn" type="button" class="text-cyan-400 hover:text-cyan-300 font-sans font-medium ml-1">
+                Change File
+              </button>
+            </div>
+          </div>
+
+          <!-- Responsive Video Canvas Viewport with Inside Overlay Controls -->
+          <div id="viewport" class="preview-stage relative w-full aspect-video select-none overflow-hidden flex items-center justify-center">
+            <!-- WebGL Preview Canvas (renders Upscaled + optional split comparison) -->
+            <canvas id="preview-canvas" class="w-full h-full object-contain block"></canvas>
+
+            <!-- Draggable Split Divider Handle (visible when Split Compare is enabled) -->
+            <div id="split-divider" class="hidden absolute top-0 bottom-0 w-0.5 bg-cyan-400 shadow-[0_0_12px_rgba(34,211,238,0.9)] cursor-ew-resize z-20" style="left: 50%;">
+              <div class="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-8 h-8 rounded-full bg-bgBase/90 border-2 border-cyan-400 flex items-center justify-center shadow-lg">
+                <svg class="w-4 h-4 text-cyan-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                  <path d="M9 18l-6-6 6-6"/>
+                  <path d="M15 6l6 6-6 6"/>
+                </svg>
+              </div>
+            </div>
+
+            <!-- In-frame Top Left / Right Labels -->
+            <div id="compare-labels" class="hidden pointer-events-none absolute top-3 inset-x-3 flex items-center justify-between z-10 text-[11px] font-mono">
+              <span class="px-2 py-0.5 rounded-md bg-black/65 backdrop-blur-sm text-slate-200 border border-white/10">Original (Bilinear)</span>
+              <span id="upscaled-label" class="px-2 py-0.5 rounded-md bg-cyan-500/20 backdrop-blur-sm text-cyan-200 border border-cyan-400/30">Anime4K Mode C</span>
+            </div>
+
+            <!-- Center Big Play Indicator (shown when paused) -->
+            <button id="center-play-btn" type="button" aria-label="Play"
+                    class="absolute inset-0 m-auto w-14 h-14 rounded-full bg-black/55 hover:bg-black/75 border border-white/20 backdrop-blur-sm flex items-center justify-center text-white transition z-10">
+              <svg class="w-6 h-6 ml-0.5" viewBox="0 0 24 24" fill="currentColor">
+                <polygon points="5 3 19 12 5 21 5 3"/>
+              </svg>
+            </button>
+
+            <!-- Active Render Overlay (Shown during 4K export) -->
+            <div id="render-overlay" class="hidden absolute inset-0 bg-bgBase/85 backdrop-blur-sm z-30 flex flex-col items-center justify-center p-6 text-center">
+              <div class="w-full max-w-md bg-bgCard border border-borderSubtle rounded-2xl p-5 shadow-2xl">
+                <div class="flex items-center justify-between mb-3">
+                  <span class="text-sm font-semibold text-white flex items-center gap-2">
+                    <span class="w-2.5 h-2.5 rounded-full bg-cyan-400 animate-pulse"></span>
+                    Rendering to <span id="render-overlay-res">4K</span>...
+                  </span>
+                  <span id="render-pct" class="font-mono text-sm font-semibold text-cyan-400">0%</span>
+                </div>
+
+                <!-- Progress Bar -->
+                <div class="w-full h-2.5 rounded-full bg-bgBase overflow-hidden border border-borderSubtle mb-4">
+                  <div id="render-bar" class="h-full w-0 bg-gradient-to-r from-cyan-400 to-indigo-500 transition-all duration-150"></div>
+                </div>
+
+                <div class="grid grid-cols-3 gap-2 text-[11px] font-mono text-slate-300 mb-4">
+                  <div class="bg-bgBase rounded-lg p-2 border border-borderSubtle">
+                    <div class="text-slate-500 text-[10px]">ELAPSED</div>
+                    <div id="render-elapsed" class="text-white mt-0.5">00:00</div>
+                  </div>
+                  <div class="bg-bgBase rounded-lg p-2 border border-borderSubtle">
+                    <div class="text-slate-500 text-[10px]">REMAINING</div>
+                    <div id="render-eta" class="text-white mt-0.5">--:--</div>
+                  </div>
+                  <div class="bg-bgBase rounded-lg p-2 border border-borderSubtle">
+                    <div class="text-slate-500 text-[10px]">FPS</div>
+                    <div id="render-fps" class="text-cyan-300 mt-0.5">0.0</div>
+                  </div>
+                </div>
+
+                <button id="cancel-render-btn" type="button"
+                        class="w-full py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 text-xs font-semibold transition">
+                  Cancel Render
+                </button>
+              </div>
+            </div>
+
+            <!-- Bottom Overlay Playback Controls -->
+            <div class="absolute bottom-0 inset-x-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent pt-8 pb-3 px-4 z-20 flex flex-col gap-2">
+              <!-- Seek Bar -->
+              <input id="seek-bar" type="range" min="0" max="100" step="0.05" value="0" class="w-full" />
+
+              <div class="flex items-center justify-between gap-3">
+                <div class="flex items-center gap-2.5">
+                  <button id="play-pause-btn" type="button" aria-label="Play or Pause"
+                          class="p-1.5 rounded-lg hover:bg-white/10 text-white transition">
+                    <svg id="icon-play" class="w-5 h-5" viewBox="0 0 24 24" fill="currentColor">
+                      <polygon points="5 3 19 12 5 21 5 3"/>
+                    </svg>
+                    <svg id="icon-pause" class="w-5 h-5 hidden" viewBox="0 0 24 24" fill="currentColor">
+                      <rect x="6" y="4" width="4" height="16"/>
+                      <rect x="14" y="4" width="4" height="16"/>
+                    </svg>
+                  </button>
+
+                  <button id="mute-btn" type="button" aria-label="Mute or Unmute"
+                          class="p-1.5 rounded-lg hover:bg-white/10 text-slate-200 transition">
+                    <svg id="icon-vol" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+                      <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+                    </svg>
+                    <svg id="icon-muted" class="w-4 h-4 hidden text-rose-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+                      <line x1="23" y1="9" x2="17" y2="15"/>
+                      <line x1="17" y1="9" x2="23" y2="15"/>
+                    </svg>
+                  </button>
+
+                  <span class="font-mono text-[11px] text-slate-200 tabular-nums">
+                    <span id="time-current">00:00</span>
+                    <span class="text-slate-500"> / </span>
+                    <span id="time-total">00:00</span>
+                  </span>
+                </div>
+
+                <!-- Comparison Mode Switcher inside viewport -->
+                <div class="flex items-center gap-1 bg-black/50 backdrop-blur-sm p-0.5 rounded-lg border border-white/10 text-[11px]">
+                  <button id="cmp-upscaled" type="button" data-cmp="0" class="cmp-btn px-2.5 py-1 rounded-md bg-cyan-500/25 text-cyan-200 font-medium transition">Upscaled</button>
+                  <button id="cmp-split" type="button" data-cmp="1" class="cmp-btn px-2.5 py-1 rounded-md text-slate-300 hover:text-white transition">Split</button>
+                  <button id="cmp-side" type="button" data-cmp="2" class="cmp-btn px-2.5 py-1 rounded-md text-slate-300 hover:text-white transition hidden sm:inline-block">Side-by-Side</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Download / Result Card (Revealed after render completes) -->
+        <div id="result-card" class="hidden rounded-2xl bg-gradient-to-br from-emerald-500/10 via-bgCard to-bgCard border border-emerald-500/30 p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+          <div class="flex items-center gap-3.5">
+            <div class="w-11 h-11 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center shrink-0">
+              <svg class="w-5 h-5 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                <polyline points="20 6 9 17 4 12"/>
+              </svg>
+            </div>
+            <div>
+              <h3 class="text-sm font-semibold text-white">4K Render Complete</h3>
+              <p class="text-xs text-slate-300 font-mono mt-0.5">
+                <span id="result-filename">video_4K_Anime4K.webm</span>
+                <span class="text-slate-500"> · </span>
+                <span id="result-size" class="text-emerald-300">0 MB</span>
+                <span class="text-slate-500"> · </span>
+                <span id="result-mime">WebM</span>
+              </p>
+            </div>
+          </div>
+          <div class="flex items-center gap-2.5 w-full sm:w-auto">
+            <button id="preview-result-btn" type="button"
+                    class="flex-1 sm:flex-initial px-4 py-2 rounded-xl bg-bgElevated hover:bg-slate-800 border border-borderSubtle text-slate-200 text-xs font-semibold transition">
+              Preview Result
+            </button>
+            <a id="download-btn" href="#" download="video_4K_Anime4K.webm"
+               class="flex-1 sm:flex-initial px-4 py-2 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 text-xs font-bold transition text-center shadow-lg shadow-emerald-500/20">
+              Download 4K Video
+            </a>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- Right Column: Shader Controls & Export Panel (4 cols on lg) -->
+      <aside class="lg:col-span-4 flex flex-col gap-4">
+
+        <!-- Shader Preset & Tuning Card -->
+        <div class="rounded-2xl bg-bgCard border border-borderSubtle p-5 flex flex-col gap-5">
+          <div class="flex items-center justify-between">
+            <h2 class="text-sm font-semibold text-white">Anime4K Shader Pipeline</h2>
+            <span class="text-[11px] font-mono text-slate-400">GLSL</span>
+          </div>
+
+          <!-- Mode Presets -->
+          <div class="grid grid-cols-2 gap-2" id="preset-grid">
+            <button type="button" data-mode="1" class="preset-btn text-left p-3 rounded-xl border border-borderSubtle bg-bgBase hover:border-slate-600 transition">
+              <div class="text-xs font-semibold text-white">Mode A (Fast)</div>
+              <div class="text-[10px] text-slate-400 mt-0.5 leading-snug">Line thinning &amp; unsharp mask</div>
+            </button>
+            <button type="button" data-mode="2" class="preset-btn text-left p-3 rounded-xl border border-borderSubtle bg-bgBase hover:border-slate-600 transition">
+              <div class="text-xs font-semibold text-white">Mode B (Soft)</div>
+              <div class="text-[10px] text-slate-400 mt-0.5 leading-snug">Denoise + Catmull-Rom upscale</div>
+            </button>
+            <button type="button" data-mode="3" class="preset-btn active text-left p-3 rounded-xl border border-cyan-500/60 bg-cyan-500/10 transition">
+              <div class="text-xs font-semibold text-cyan-200">Mode C (Crisp/HQ)</div>
+              <div class="text-[10px] text-cyan-300/75 mt-0.5 leading-snug">Sobel edge-directed restore</div>
+            </button>
+            <button type="button" data-mode="0" class="preset-btn text-left p-3 rounded-xl border border-borderSubtle bg-bgBase hover:border-slate-600 transition">
+              <div class="text-xs font-semibold text-white">Off (Original)</div>
+              <div class="text-[10px] text-slate-400 mt-0.5 leading-snug">Bilinear 4K comparison</div>
+            </button>
+          </div>
+
+          <hr class="border-borderSubtle" />
+
+          <!-- Tuning Sliders -->
+          <div class="flex flex-col gap-4">
+            <div>
+              <div class="flex justify-between text-xs mb-1.5">
+                <label for="slider-sharp" class="text-slate-300">Sharpening / Restore</label>
+                <span id="val-sharp" class="font-mono text-cyan-300">65%</span>
+              </div>
+              <input id="slider-sharp" type="range" min="0" max="100" value="65" class="w-full" />
+            </div>
+
+            <div>
+              <div class="flex justify-between text-xs mb-1.5">
+                <label for="slider-darken" class="text-slate-300">Line Darkening</label>
+                <span id="val-darken" class="font-mono text-cyan-300">40%</span>
+              </div>
+              <input id="slider-darken" type="range" min="0" max="100" value="40" class="w-full" />
+            </div>
+
+            <div>
+              <div class="flex justify-between text-xs mb-1.5">
+                <label for="slider-edge" class="text-slate-300">Edge Threshold</label>
+                <span id="val-edge" class="font-mono text-cyan-300">25%</span>
+              </div>
+              <input id="slider-edge" type="range" min="0" max="100" value="25" class="w-full" />
+            </div>
+          </div>
+        </div>
+
+        <!-- Output & Render Settings Card -->
+        <div class="rounded-2xl bg-bgCard border border-borderSubtle p-5 flex flex-col gap-4">
+          <h2 class="text-sm font-semibold text-white">Render Settings</h2>
+
+          <!-- Resolution Selector -->
+          <div>
+            <label for="select-res" class="block text-xs text-slate-400 mb-1.5">Target Resolution</label>
+            <select id="select-res" class="w-full bg-bgBase border border-borderSubtle rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-500">
+              <option value="3840" selected>4K UHD (3840×2160)</option>
+              <option value="2560">1440p QHD (2560×1440)</option>
+              <option value="1920">1080p FHD (1920×1080)</option>
+            </select>
+          </div>
+
+          <!-- Bitrate Selector -->
+          <div>
+            <label for="select-bitrate" class="block text-xs text-slate-400 mb-1.5">Target Bitrate (WebM)</label>
+            <select id="select-bitrate" class="w-full bg-bgBase border border-borderSubtle rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-500">
+              <option value="20000000">20 Mbps (Balanced)</option>
+              <option value="35000000" selected>35 Mbps (High Quality)</option>
+              <option value="50000000">50 Mbps (Studio Master)</option>
+            </select>
+          </div>
+
+          <div class="flex items-center justify-between text-[11px] font-mono text-slate-400 bg-bgBase px-3 py-2 rounded-xl border border-borderSubtle">
+            <span>Codec</span>
+            <span id="selected-mime-label" class="text-slate-200 truncate max-w-[180px]">video/webm;codecs=vp9</span>
+          </div>
+
+          <!-- Render CTA Button -->
+          <button id="render-btn" type="button" disabled
+                  class="w-full py-3 rounded-xl bg-gradient-to-r from-cyan-400 to-indigo-500 text-slate-950 font-bold text-sm hover:opacity-95 active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed transition shadow-lg shadow-cyan-500/20 flex items-center justify-center gap-2 mt-1">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+              <polyline points="7 10 12 15 17 10"/>
+              <line x1="12" y1="15" x2="12" y2="3"/>
+            </svg>
+            <span id="render-btn-text">Render to 4K</span>
+          </button>
+        </div>
+
+      </aside>
+    </div>
+  </main>
+
+  <!-- Hidden Source Video & Offscreen Export Canvas -->
+  <video id="source-video" preload="auto" playsinline webkit-playsinline aria-hidden="true" style="position:fixed;left:0;bottom:0;width:2px;height:2px;opacity:0.01;pointer-events:none;z-index:-1"></video>
+  <canvas id="export-canvas" class="hidden"></canvas>
+
+  <!-- Result Preview Modal -->
+  <div id="result-modal" class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-5xl bg-bgCard border border-borderSubtle rounded-2xl overflow-hidden shadow-2xl">
+      <div class="px-4 py-3 border-b border-borderSubtle flex items-center justify-between">
+        <span class="text-sm font-semibold text-white">Rendered 4K Preview</span>
+        <button id="close-modal-btn" type="button" class="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-bgElevated transition">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+          </svg>
+        </button>
+      </div>
+      <div class="bg-black flex items-center justify-center">
+        <video id="result-video-player" controls playsinline class="w-full max-h-[75vh] object-contain"></video>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /* =========================================================================
+       Anime4K WebGL — Complete Client-Side Shader & 4K Render Engine
+       ========================================================================= */
+
+    // ---------- DOM References ----------
+    const dropZone = document.getElementById('drop-zone');
+    const fileInput = document.getElementById('file-input');
+    const browseBtn = document.getElementById('browse-btn');
+    const replaceFileBtn = document.getElementById('replace-file-btn');
+    const playerCard = document.getElementById('player-card');
+    const viewport = document.getElementById('viewport');
+
+    const sourceVideo = document.getElementById('source-video');
+    const previewCanvas = document.getElementById('preview-canvas');
+    const exportCanvas = document.getElementById('export-canvas');
+
+    const metaFilename = document.getElementById('meta-filename');
+    const metaSourceRes = document.getElementById('meta-source-res');
+    const metaTargetRes = document.getElementById('meta-target-res');
+    const metaDuration = document.getElementById('meta-duration');
+    const metaFilesize = document.getElementById('meta-filesize');
+
+    const playPauseBtn = document.getElementById('play-pause-btn');
+    const centerPlayBtn = document.getElementById('center-play-btn');
+    const iconPlay = document.getElementById('icon-play');
+    const iconPause = document.getElementById('icon-pause');
+    const muteBtn = document.getElementById('mute-btn');
+    const iconVol = document.getElementById('icon-vol');
+    const iconMuted = document.getElementById('icon-muted');
+    const seekBar = document.getElementById('seek-bar');
+    const timeCurrent = document.getElementById('time-current');
+    const timeTotal = document.getElementById('time-total');
+
+    const splitDivider = document.getElementById('split-divider');
+    const compareLabels = document.getElementById('compare-labels');
+    const upscaledLabel = document.getElementById('upscaled-label');
+
+    const sliderSharp = document.getElementById('slider-sharp');
+    const sliderDarken = document.getElementById('slider-darken');
+    const sliderEdge = document.getElementById('slider-edge');
+    const valSharp = document.getElementById('val-sharp');
+    const valDarken = document.getElementById('val-darken');
+    const valEdge = document.getElementById('val-edge');
+
+    const selectRes = document.getElementById('select-res');
+    const selectBitrate = document.getElementById('select-bitrate');
+    const selectedMimeLabel = document.getElementById('selected-mime-label');
+    const webglBadge = document.getElementById('webgl-badge');
+
+    const renderBtn = document.getElementById('render-btn');
+    const renderBtnText = document.getElementById('render-btn-text');
+    const renderOverlay = document.getElementById('render-overlay');
+    const renderOverlayRes = document.getElementById('render-overlay-res');
+    const renderPct = document.getElementById('render-pct');
+    const renderBar = document.getElementById('render-bar');
+    const renderElapsed = document.getElementById('render-elapsed');
+    const renderEta = document.getElementById('render-eta');
+    const renderFps = document.getElementById('render-fps');
+    const cancelRenderBtn = document.getElementById('cancel-render-btn');
+
+    const resultCard = document.getElementById('result-card');
+    const resultFilename = document.getElementById('result-filename');
+    const resultSize = document.getElementById('result-size');
+    const resultMime = document.getElementById('result-mime');
+    const downloadBtn = document.getElementById('download-btn');
+    const previewResultBtn = document.getElementById('preview-result-btn');
+    const resultModal = document.getElementById('result-modal');
+    const resultVideoPlayer = document.getElementById('result-video-player');
+    const closeModalBtn = document.getElementById('close-modal-btn');
+
+    // ---------- Application State ----------
+    let currentObjectURL = null;
+    let resultObjectURL = null;
+    let currentFile = null;
+    let isRendering = false;
+    let cancelRequested = false;
+    let rafId = null;
+
+    const shaderState = {
+      mode: 3,            // 0 = Off, 1 = Mode A, 2 = Mode B, 3 = Mode C
+      sharpness: 0.65,    // 0..1
+      darken: 0.40,       // 0..1
+      edgeThresh: 0.25,   // 0..1
+      compareMode: 0,     // 0 = Upscaled, 1 = Split, 2 = Side-by-Side
+      splitPos: 0.5,      // 0..1
+    };
+
+    const modeNames = {
+      0: 'Original (Bilinear)',
+      1: 'Anime4K Mode A',
+      2: 'Anime4K Mode B',
+      3: 'Anime4K Mode C',
+    };
+
+    // ---------- Utility Helpers ----------
+    function showToast(msg, type = 'info') {
+      const container = document.getElementById('toast-container');
+      const el = document.createElement('div');
+      const colors = {
+        info: 'bg-bgElevated border-cyan-500/40 text-cyan-200',
+        error: 'bg-rose-950/90 border-rose-500/50 text-rose-200',
+        success: 'bg-emerald-950/90 border-emerald-500/50 text-emerald-200',
+      };
+      el.className = `pointer-events-auto px-4 py-2.5 rounded-xl border text-xs shadow-xl backdrop-blur-md transition-all ${colors[type] || colors.info}`;
+      el.textContent = msg;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        setTimeout(() => el.remove(), 250);
+      }, 3600);
+    }
+
+    function formatTime(sec) {
+      if (!isFinite(sec) || sec < 0) return '00:00';
+      const m = Math.floor(sec / 60);
+      const s = Math.floor(sec % 60);
+      return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    }
+
+    function formatBytes(bytes) {
+      if (bytes === 0) return '0 B';
+      const k = 1024;
+      const sizes = ['B', 'KB', 'MB', 'GB'];
+      const i = Math.floor(Math.log(bytes) / Math.log(k));
+      return `${(bytes / Math.pow(k, i)).toFixed(i >= 2 ? 2 : 1)} ${sizes[i]}`;
+    }
+
+    function getBestSupportedMime() {
+      const candidates = [
+        'video/webm;codecs=vp9,opus',
+        'video/webm;codecs=vp9',
+        'video/webm;codecs=vp8,opus',
+        'video/webm;codecs=vp8',
+        'video/webm',
+      ];
+      if (typeof MediaRecorder !== 'undefined') {
+        for (const mime of candidates) {
+          if (MediaRecorder.isTypeSupported(mime)) return mime;
+        }
+      }
+      return 'video/webm';
+    }
+
+    // ---------- GLSL Shaders (Anime4K-Inspired Pipeline) ----------
+    const VERTEX_SHADER_SRC = `
+      attribute vec2 a_position;
+      attribute vec2 a_texCoord;
+      varying vec2 v_texCoord;
+      void main() {
+        gl_Position = vec4(a_position, 0.0, 1.0);
+        v_texCoord = a_texCoord;
+      }
+    `;
+
+    const FRAGMENT_SHADER_SRC = `
+      precision highp float;
+      uniform sampler2D u_tex;
+      uniform vec2 u_texSize;     // Source video resolution (w, h)
+      uniform int u_mode;         // 0=Off, 1=Fast(A), 2=Soft(B), 3=Crisp(C)
+      uniform float u_sharp;      // 0.0 - 1.0
+      uniform float u_darken;     // 0.0 - 1.0
+      uniform float u_edgeThresh; // 0.0 - 1.0
+      uniform int u_compareMode;  // 0=Full, 1=Split, 2=Side-by-side
+      uniform float u_splitPos;   // 0.0 - 1.0
+      varying vec2 v_texCoord;
+
+      float getLuma(vec3 c) {
+        return dot(c, vec3(0.299, 0.587, 0.114));
+      }
+
+      // Cubic Catmull-Rom weight for smooth anime line upscaling
+      vec4 cubicWeight(float v) {
+        vec4 n = vec4(1.0, 2.0, 3.0, 4.0) - v;
+        vec4 s = n * n * n;
+        float x = s.x;
+        float y = s.y - 4.0 * s.x;
+        float z = s.z - 4.0 * s.y + 6.0 * s.x;
+        float w = 6.0 - x - y - z;
+        return vec4(x, y, z, w) * (1.0 / 6.0);
+      }
+
+      // Bicubic/Catmull-Rom texture fetch
+      vec3 sampleBicubic(vec2 uv, vec2 texSize) {
+        vec2 inv = 1.0 / texSize;
+        vec2 coord = uv * texSize - 0.5;
+        vec2 fxy = fract(coord);
+        coord -= fxy;
+
+        vec4 xcubic = cubicWeight(fxy.x);
+        vec4 ycubic = cubicWeight(fxy.y);
+
+        vec4 c = coord.xxyy + vec2(-0.5, 1.5).xyxy;
+        vec4 s = vec4(xcubic.xz + xcubic.yw, ycubic.xz + ycubic.yw);
+        vec4 offset = c + vec4(xcubic.yw, ycubic.yw) / s;
+        offset *= inv.xxyy;
+
+        vec3 s0 = texture2D(u_tex, offset.xz).rgb;
+        vec3 s1 = texture2D(u_tex, offset.yz).rgb;
+        vec3 s2 = texture2D(u_tex, offset.xw).rgb;
+        vec3 s3 = texture2D(u_tex, offset.yw).rgb;
+
+        float sx = s.x / (s.x + s.y);
+        float sy = s.z / (s.z + s.w);
+        return mix(mix(s3, s2, sx), mix(s1, s0, sx), sy);
+      }
+
+      // Anime4K Mode A: Fast Line Thinning / Darkening + Unsharp Mask
+      vec3 processModeA(vec2 uv, vec2 px) {
+        vec3 c  = texture2D(u_tex, uv).rgb;
+        vec3 n  = texture2D(u_tex, uv + vec2(0.0, -px.y)).rgb;
+        vec3 s  = texture2D(u_tex, uv + vec2(0.0,  px.y)).rgb;
+        vec3 w  = texture2D(u_tex, uv + vec2(-px.x, 0.0)).rgb;
+        vec3 e  = texture2D(u_tex, uv + vec2( px.x, 0.0)).rgb;
+
+        vec3 avg = (n + s + w + e) * 0.25;
+        vec3 minC = min(c, min(min(n, s), min(w, e)));
+        vec3 maxC = max(c, max(max(n, s), max(w, e)));
+
+        // Unsharp mask clamped to neighborhood extrema to prevent halos
+        vec3 sharpened = clamp(c + (c - avg) * (u_sharp * 2.2), minC, maxC);
+
+        // Subtle fast line darkening
+        float lC = getLuma(c);
+        float lAvg = getLuma(avg);
+        float darkFactor = max(0.0, lAvg - lC);
+        float mask = smoothstep(u_edgeThresh * 0.25, u_edgeThresh * 0.25 + 0.08, darkFactor);
+        return clamp(sharpened - darkFactor * mask * u_darken * 1.4, 0.0, 1.0);
+      }
+
+      // Anime4K Mode B: Balanced Denoising + Catmull-Rom + Subtle Line Restore
+      vec3 processModeB(vec2 uv, vec2 px) {
+        vec3 c = sampleBicubic(uv, u_texSize);
+        vec3 nw = texture2D(u_tex, uv + vec2(-px.x, -px.y)).rgb;
+        vec3 ne = texture2D(u_tex, uv + vec2( px.x, -px.y)).rgb;
+        vec3 sw = texture2D(u_tex, uv + vec2(-px.x,  px.y)).rgb;
+        vec3 se = texture2D(u_tex, uv + vec2( px.x,  px.y)).rgb;
+        vec3 blur = (nw + ne + sw + se) * 0.25;
+
+        // Edge-aware gentle denoising
+        float diff = length(c - blur);
+        float smoothMask = 1.0 - smoothstep(0.02, 0.08 + u_edgeThresh * 0.2, diff);
+        vec3 denoised = mix(c, blur, smoothMask * 0.35);
+
+        // Subtle restore sharpen
+        vec3 restored = denoised + (c - blur) * (u_sharp * 1.15);
+
+        // Soft line darkening
+        float edgeDark = max(0.0, getLuma(blur) - getLuma(c));
+        return clamp(restored - edgeDark * u_darken * 0.7, 0.0, 1.0);
+      }
+
+      // Anime4K Mode C: Crisp/HQ Sobel Gradient Line Darkening + Edge-Directed Contrast
+      vec3 processModeC(vec2 uv, vec2 px) {
+        vec3 base = sampleBicubic(uv, u_texSize);
+
+        // 3x3 neighborhood luminance for Sobel gradient
+        float tl = getLuma(texture2D(u_tex, uv + vec2(-px.x, -px.y)).rgb);
+        float tc = getLuma(texture2D(u_tex, uv + vec2( 0.0,  -px.y)).rgb);
+        float tr = getLuma(texture2D(u_tex, uv + vec2( px.x, -px.y)).rgb);
+        float ml = getLuma(texture2D(u_tex, uv + vec2(-px.x,  0.0 )).rgb);
+        float mc = getLuma(texture2D(u_tex, uv).rgb);
+        float mr = getLuma(texture2D(u_tex, uv + vec2( px.x,  0.0 )).rgb);
+        float bl = getLuma(texture2D(u_tex, uv + vec2(-px.x,  px.y)).rgb);
+        float bc = getLuma(texture2D(u_tex, uv + vec2( 0.0,   px.y)).rgb);
+        float br = getLuma(texture2D(u_tex, uv + vec2( px.x,  px.y)).rgb);
+
+        float gx = -tl - 2.0*ml - bl + tr + 2.0*mr + br;
+        float gy = -tl - 2.0*tc - tr + bl + 2.0*bc + br;
+        float grad = sqrt(gx*gx + gy*gy);
+
+        // Adaptive edge mask
+        float edgeMask = smoothstep(u_edgeThresh * 0.45, u_edgeThresh * 0.45 + 0.18, grad);
+
+        // Local neighborhood mean & contrast
+        float meanL = (tl + tc + tr + ml + mc + mr + bl + bc + br) / 9.0;
+        float detail = mc - meanL;
+
+        // Edge-directed adaptive sharpening
+        vec3 sharpColor = base + vec3(detail) * (u_sharp * (1.2 + edgeMask * 1.4));
+
+        // Crisp Sobel line darkening for darker side of line art
+        float isLine = max(0.0, meanL - mc);
+        vec3 darkened = sharpColor - vec3(isLine * u_darken * 1.8 * edgeMask);
+
+        return clamp(darkened, 0.0, 1.0);
+      }
+
+      vec3 applyAnime4K(vec2 uv) {
+        vec2 px = 1.0 / u_texSize;
+        if (u_mode == 1) return processModeA(uv, px);
+        if (u_mode == 2) return processModeB(uv, px);
+        if (u_mode == 3) return processModeC(uv, px);
+        return texture2D(u_tex, uv).rgb;
+      }
+
+      void main() {
+        vec2 uv = v_texCoord;
+
+        if (u_compareMode == 1) {
+          // Split comparison (left = original, right = upscaled)
+          if (uv.x < u_splitPos) {
+            gl_FragColor = vec4(texture2D(u_tex, uv).rgb, 1.0);
+          } else {
+            gl_FragColor = vec4(applyAnime4K(uv), 1.0);
+          }
+        } else if (u_compareMode == 2) {
+          // Side-by-side comparison
+          if (uv.x < 0.5) {
+            vec2 leftUv = vec2(uv.x * 2.0, uv.y);
+            gl_FragColor = vec4(texture2D(u_tex, leftUv).rgb, 1.0);
+          } else {
+            vec2 rightUv = vec2((uv.x - 0.5) * 2.0, uv.y);
+            gl_FragColor = vec4(applyAnime4K(rightUv), 1.0);
+          }
+        } else {
+          // Full upscaled output
+          gl_FragColor = vec4(applyAnime4K(uv), 1.0);
+        }
+      }
+    `;
+
+    // ---------- WebGL Pipeline Helper Class ----------
+    class Anime4KRenderer {
+      constructor(canvas) {
+        this.canvas = canvas;
+        this.gl = canvas.getContext('webgl2', { preserveDrawingBuffer: false, antialias: false })
+               || canvas.getContext('webgl', { preserveDrawingBuffer: false, antialias: false });
+        if (!this.gl) throw new Error('WebGL is not supported on this browser.');
+
+        this.isWebGL2 = (typeof WebGL2RenderingContext !== 'undefined' && this.gl instanceof WebGL2RenderingContext);
+        this.initShaders();
+        this.initBuffers();
+        this.initTexture();
+      }
+
+      compileShader(type, src) {
+        const gl = this.gl;
+        const s = gl.createShader(type);
+        gl.shaderSource(s, src);
+        gl.compileShader(s);
+        if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+          throw new Error(gl.getShaderInfoLog(s) || 'Shader compile failed');
+        }
+        return s;
+      }
+
+      initShaders() {
+        const gl = this.gl;
+        const vs = this.compileShader(gl.VERTEX_SHADER, VERTEX_SHADER_SRC);
+        const fs = this.compileShader(gl.FRAGMENT_SHADER, FRAGMENT_SHADER_SRC);
+        const prog = gl.createProgram();
+        gl.attachShader(prog, vs);
+        gl.attachShader(prog, fs);
+        gl.linkProgram(prog);
+        if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+          throw new Error(gl.getProgramInfoLog(prog) || 'Program link failed');
+        }
+        this.program = prog;
+        gl.useProgram(prog);
+
+        this.locs = {
+          pos: gl.getAttribLocation(prog, 'a_position'),
+          texCoord: gl.getAttribLocation(prog, 'a_texCoord'),
+          tex: gl.getUniformLocation(prog, 'u_tex'),
+          texSize: gl.getUniformLocation(prog, 'u_texSize'),
+          mode: gl.getUniformLocation(prog, 'u_mode'),
+          sharp: gl.getUniformLocation(prog, 'u_sharp'),
+          darken: gl.getUniformLocation(prog, 'u_darken'),
+          edgeThresh: gl.getUniformLocation(prog, 'u_edgeThresh'),
+          compareMode: gl.getUniformLocation(prog, 'u_compareMode'),
+          splitPos: gl.getUniformLocation(prog, 'u_splitPos'),
+        };
+      }
+
+      initBuffers() {
+        const gl = this.gl;
+        const quad = new Float32Array([
+          // x, y,     u, v
+          -1, -1,      0, 1,
+           1, -1,      1, 1,
+          -1,  1,      0, 0,
+           1,  1,      1, 0,
+        ]);
+        const buf = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+        gl.bufferData(gl.ARRAY_BUFFER, quad, gl.STATIC_DRAW);
+
+        gl.enableVertexAttribArray(this.locs.pos);
+        gl.vertexAttribPointer(this.locs.pos, 2, gl.FLOAT, false, 16, 0);
+        gl.enableVertexAttribArray(this.locs.texCoord);
+        gl.vertexAttribPointer(this.locs.texCoord, 2, gl.FLOAT, false, 16, 8);
+      }
+
+      initTexture() {
+        const gl = this.gl;
+        const tex = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        this.texture = tex;
+      }
+
+      render(video, state, forceFullMode = false) {
+        if (!video || video.readyState < 2) return;
+        const gl = this.gl;
+        gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+        gl.useProgram(this.program);
+
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, this.texture);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
+
+        gl.uniform1i(this.locs.tex, 0);
+        gl.uniform2f(this.locs.texSize, video.videoWidth || 1280, video.videoHeight || 720);
+        gl.uniform1i(this.locs.mode, state.mode);
+        gl.uniform1f(this.locs.sharp, state.sharpness);
+        gl.uniform1f(this.locs.darken, state.darken);
+        gl.uniform1f(this.locs.edgeThresh, state.edgeThresh);
+        gl.uniform1i(this.locs.compareMode, forceFullMode ? 0 : state.compareMode);
+        gl.uniform1f(this.locs.splitPos, state.splitPos);
+
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      }
+    }
+
+    // Initialize WebGL Renderers
+    let previewRenderer = null;
+    let exportRenderer = null;
+    try {
+      previewRenderer = new Anime4KRenderer(previewCanvas);
+      exportRenderer = new Anime4KRenderer(exportCanvas);
+      webglBadge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>${previewRenderer.isWebGL2 ? 'WebGL2 Ready' : 'WebGL1 Ready'}`;
+      webglBadge.classList.remove('hidden');
+    } catch (err) {
+      webglBadge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-rose-400"></span>WebGL Unavailable`;
+      webglBadge.classList.remove('hidden');
+      showToast('WebGL is required for shader upscaling: ' + err.message, 'error');
+    }
+
+    // Display best supported MIME type
+    const bestMime = getBestSupportedMime();
+    selectedMimeLabel.textContent = bestMime;
+
+    // ---------- Target Resolution Computation ----------
+    function computeTargetDims(srcW, srcH, targetLongSide) {
+      if (!srcW || !srcH) return { w: 3840, h: 2160 };
+      const aspect = srcW / srcH;
+      let w, h;
+      if (aspect >= 1) {
+        w = targetLongSide;
+        h = Math.round(w / aspect);
+      } else {
+        h = targetLongSide;
+        w = Math.round(h * aspect);
+      }
+      // Ensure even dimensions for video encoders
+      w = Math.max(2, w - (w % 2));
+      h = Math.max(2, h - (h % 2));
+      return { w, h };
+    }
+
+    function updateResolutionLabels() {
+      const longSide = parseInt(selectRes.value, 10);
+      const label = longSide === 3840 ? '4K' : longSide === 2560 ? '1440p' : '1080p';
+      renderBtnText.textContent = `Render to ${label}`;
+      renderOverlayRes.textContent = label;
+      if (sourceVideo.videoWidth) {
+        const { w, h } = computeTargetDims(sourceVideo.videoWidth, sourceVideo.videoHeight, longSide);
+        metaTargetRes.textContent = `${w}×${h}`;
+      }
+    }
+
+    selectRes.addEventListener('change', updateResolutionLabels);
+
+    // ---------- File Selection & Drag-and-Drop ----------
+    function loadVideoFile(file) {
+      if (!file) return;
+      if (currentObjectURL) {
+        URL.revokeObjectURL(currentObjectURL);
+        currentObjectURL = null;
+      }
+      currentFile = file;
+      currentObjectURL = URL.createObjectURL(file);
+      sourceVideo.src = currentObjectURL;
+      sourceVideo.load();
+      primeFirstFrame();
+
+      // Reset UI
+      resultCard.classList.add('hidden');
+      metaFilename.textContent = file.name;
+      metaFilesize.textContent = formatBytes(file.size);
+      dropZone.classList.add('hidden');
+      playerCard.classList.remove('hidden');
+      renderBtn.disabled = false;
+      showToast(`Loaded "${file.name}"`, 'success');
+    }
+
+    browseBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      fileInput.click();
+    });
+    dropZone.addEventListener('click', () => fileInput.click());
+    replaceFileBtn.addEventListener('click', () => fileInput.click());
+
+    fileInput.addEventListener('change', (e) => {
+      const file = e.target.files?.[0];
+      if (file) loadVideoFile(file);
+      fileInput.value = '';
+    });
+
+    ['dragenter', 'dragover'].forEach(evt => {
+      dropZone.addEventListener(evt, (e) => {
+        e.preventDefault();
+        dropZone.classList.add('drop-active');
+      });
+    });
+    ['dragleave', 'drop'].forEach(evt => {
+      dropZone.addEventListener(evt, (e) => {
+        e.preventDefault();
+        dropZone.classList.remove('drop-active');
+      });
+    });
+    dropZone.addEventListener('drop', (e) => {
+      const file = e.dataTransfer?.files?.[0];
+      if (file) loadVideoFile(file);
+    });
+
+    // ---------- Source Video Events ----------
+    // iOS loads no frame data until playback starts, so play muted for an instant.
+    async function primeFirstFrame() {
+      const wasMuted = sourceVideo.muted;
+      sourceVideo.muted = true;
+      try {
+        await sourceVideo.play();
+        sourceVideo.pause();
+      } catch (e) {
+        // Autoplay refused (e.g. Low Power Mode): the first tap on Play draws the frame
+      }
+      sourceVideo.muted = wasMuted;
+    }
+
+    function drawPreview() {
+      if (previewRenderer && !isRendering) {
+        requestAnimationFrame(() => previewRenderer.render(sourceVideo, shaderState, false));
+      }
+    }
+    sourceVideo.addEventListener('loadeddata', drawPreview);
+    sourceVideo.addEventListener('pause', drawPreview);
+    sourceVideo.addEventListener('error', () => {
+      const err = sourceVideo.error;
+      showToast(`Video failed to load (error ${err?.code ?? '?'}: ${err?.message || 'no details'}). If this is an in-app file preview, open the page in Safari.`, 'error');
+    });
+
+    function sizePreviewCanvas() {
+      const rect = viewport.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      previewCanvas.width = Math.max(2, Math.floor(rect.width * dpr));
+      previewCanvas.height = Math.max(2, Math.floor(rect.height * dpr));
+      if (previewRenderer && sourceVideo.readyState >= 2) {
+        previewRenderer.render(sourceVideo, shaderState, false);
+      }
+    }
+
+    window.addEventListener('resize', sizePreviewCanvas);
+
+    sourceVideo.addEventListener('loadedmetadata', () => {
+      metaSourceRes.textContent = `${sourceVideo.videoWidth}×${sourceVideo.videoHeight}`;
+      metaDuration.textContent = formatTime(sourceVideo.duration);
+      timeTotal.textContent = formatTime(sourceVideo.duration);
+      seekBar.max = sourceVideo.duration || 100;
+      updateResolutionLabels();
+      sizePreviewCanvas();
+      sourceVideo.currentTime = 0.01; // trigger initial frame paint
+    });
+
+    sourceVideo.addEventListener('seeked', () => {
+      if (previewRenderer && !isRendering) {
+        previewRenderer.render(sourceVideo, shaderState, false);
+      }
+    });
+
+    sourceVideo.addEventListener('timeupdate', () => {
+      if (!isRendering) {
+        seekBar.value = sourceVideo.currentTime;
+        timeCurrent.textContent = formatTime(sourceVideo.currentTime);
+      }
+    });
+
+    sourceVideo.addEventListener('play', () => {
+      iconPlay.classList.add('hidden');
+      iconPause.classList.remove('hidden');
+      centerPlayBtn.classList.add('hidden');
+    });
+
+    sourceVideo.addEventListener('pause', () => {
+      iconPlay.classList.remove('hidden');
+      iconPause.classList.add('hidden');
+      if (!isRendering) centerPlayBtn.classList.remove('hidden');
+    });
+
+    function togglePlay() {
+      if (isRendering || !currentFile) return;
+      if (sourceVideo.paused) {
+        sourceVideo.play().catch(() => {});
+      } else {
+        sourceVideo.pause();
+      }
+    }
+
+    playPauseBtn.addEventListener('click', togglePlay);
+    centerPlayBtn.addEventListener('click', togglePlay);
+
+    muteBtn.addEventListener('click', () => {
+      sourceVideo.muted = !sourceVideo.muted;
+      iconVol.classList.toggle('hidden', sourceVideo.muted);
+      iconMuted.classList.toggle('hidden', !sourceVideo.muted);
+    });
+
+    seekBar.addEventListener('input', () => {
+      if (!currentFile || isRendering) return;
+      sourceVideo.currentTime = parseFloat(seekBar.value);
+    });
+
+    // ---------- Continuous Preview Loop ----------
+    function previewLoop() {
+      if (previewRenderer && sourceVideo.readyState >= 2 && !sourceVideo.paused && !isRendering) {
+        previewRenderer.render(sourceVideo, shaderState, false);
+      }
+      rafId = requestAnimationFrame(previewLoop);
+    }
+    previewLoop();
+
+    // ---------- Shader Preset & Slider Wiring ----------
+    document.querySelectorAll('.preset-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.preset-btn').forEach(b => {
+          b.classList.remove('border-cyan-500/60', 'bg-cyan-500/10');
+          b.classList.add('border-borderSubtle', 'bg-bgBase');
+          b.querySelector('div').classList.remove('text-cyan-200');
+          b.querySelector('div').classList.add('text-white');
+        });
+        btn.classList.remove('border-borderSubtle', 'bg-bgBase');
+        btn.classList.add('border-cyan-500/60', 'bg-cyan-500/10');
+        btn.querySelector('div').classList.remove('text-white');
+        btn.querySelector('div').classList.add('text-cyan-200');
+
+        shaderState.mode = parseInt(btn.dataset.mode, 10);
+        upscaledLabel.textContent = modeNames[shaderState.mode];
+        if (previewRenderer && sourceVideo.readyState >= 2) {
+          previewRenderer.render(sourceVideo, shaderState, false);
+        }
+      });
+    });
+
+    function bindSlider(el, labelEl, stateKey) {
+      el.addEventListener('input', () => {
+        const v = parseInt(el.value, 10);
+        labelEl.textContent = `${v}%`;
+        shaderState[stateKey] = v / 100;
+        if (previewRenderer && sourceVideo.readyState >= 2) {
+          previewRenderer.render(sourceVideo, shaderState, false);
+        }
+      });
+    }
+    bindSlider(sliderSharp, valSharp, 'sharpness');
+    bindSlider(sliderDarken, valDarken, 'darken');
+    bindSlider(sliderEdge, valEdge, 'edgeThresh');
+
+    // ---------- Before/After Split & Side-by-Side Comparison ----------
+    document.querySelectorAll('.cmp-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.cmp-btn').forEach(b => {
+          b.classList.remove('bg-cyan-500/25', 'text-cyan-200');
+          b.classList.add('text-slate-300');
+        });
+        btn.classList.add('bg-cyan-500/25', 'text-cyan-200');
+        btn.classList.remove('text-slate-300');
+
+        shaderState.compareMode = parseInt(btn.dataset.cmp, 10);
+        splitDivider.classList.toggle('hidden', shaderState.compareMode !== 1);
+        compareLabels.classList.toggle('hidden', shaderState.compareMode === 0);
+        if (previewRenderer && sourceVideo.readyState >= 2) {
+          previewRenderer.render(sourceVideo, shaderState, false);
+        }
+      });
+    });
+
+    // Dragging the split handle (mouse + touch)
+    let draggingSplit = false;
+    function updateSplitFromClientX(clientX) {
+      const rect = viewport.getBoundingClientRect();
+      const x = Math.max(0.02, Math.min(0.98, (clientX - rect.left) / rect.width));
+      shaderState.splitPos = x;
+      splitDivider.style.left = `${x * 100}%`;
+      if (previewRenderer && sourceVideo.readyState >= 2) {
+        previewRenderer.render(sourceVideo, shaderState, false);
+      }
+    }
+
+    splitDivider.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      draggingSplit = true;
+    });
+    window.addEventListener('mousemove', (e) => {
+      if (draggingSplit) updateSplitFromClientX(e.clientX);
+    });
+    window.addEventListener('mouseup', () => { draggingSplit = false; });
+
+    splitDivider.addEventListener('touchstart', () => { draggingSplit = true; }, { passive: true });
+    window.addEventListener('touchmove', (e) => {
+      if (draggingSplit && e.touches[0]) updateSplitFromClientX(e.touches[0].clientX);
+    }, { passive: true });
+    window.addEventListener('touchend', () => { draggingSplit = false; });
+
+    // ---------- 4K Offscreen Render & MediaRecorder Export ----------
+    async function startRender() {
+      if (!currentFile || !exportRenderer || isRendering) return;
+
+      isRendering = true;
+      cancelRequested = false;
+      renderBtn.disabled = true;
+      resultCard.classList.add('hidden');
+      renderOverlay.classList.remove('hidden');
+      centerPlayBtn.classList.add('hidden');
+
+      // Pause & rewind source video
+      sourceVideo.pause();
+      sourceVideo.currentTime = 0;
+
+      await new Promise(resolve => {
+        const onSeeked = () => {
+          sourceVideo.removeEventListener('seeked', onSeeked);
+          resolve();
+        };
+        sourceVideo.addEventListener('seeked', onSeeked);
+      });
+
+      const targetLongSide = parseInt(selectRes.value, 10);
+      const { w, h } = computeTargetDims(sourceVideo.videoWidth, sourceVideo.videoHeight, targetLongSide);
+      exportCanvas.width = w;
+      exportCanvas.height = h;
+
+      // Capture WebGL canvas stream at 30fps (balanced for real-time 4K browser encoding)
+      const canvasStream = exportCanvas.captureStream(30);
+
+      // Attach audio track from source video when supported
+      try {
+        const srcStream = sourceVideo.captureStream
+          ? sourceVideo.captureStream()
+          : (sourceVideo.mozCaptureStream ? sourceVideo.mozCaptureStream() : null);
+        if (srcStream) {
+          srcStream.getAudioTracks().forEach(track => canvasStream.addTrack(track));
+        }
+      } catch (e) {
+        // Proceed video-only if audio capture is unavailable
+      }
+
+      const bitrate = parseInt(selectBitrate.value, 10);
+      const mimeType = getBestSupportedMime();
+      let recorder;
+      try {
+        recorder = new MediaRecorder(canvasStream, {
+          mimeType,
+          videoBitsPerSecond: bitrate,
+        });
+      } catch (e) {
+        recorder = new MediaRecorder(canvasStream, { videoBitsPerSecond: bitrate });
+      }
+
+      const chunks = [];
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+      };
+
+      const startTime = performance.now();
+      let frameCount = 0;
+
+      recorder.onstop = () => {
+        isRendering = false;
+        renderOverlay.classList.add('hidden');
+        renderBtn.disabled = false;
+        sourceVideo.pause();
+
+        if (cancelRequested) {
+          showToast('Render cancelled.', 'info');
+          return;
+        }
+
+        const blob = new Blob(chunks, { type: mimeType });
+        if (resultObjectURL) URL.revokeObjectURL(resultObjectURL);
+        resultObjectURL = URL.createObjectURL(blob);
+
+        const baseName = currentFile.name.replace(/\.[^/.]+$/, '');
+        const tag = targetLongSide === 3840 ? '4K' : targetLongSide === 2560 ? '1440p' : '1080p';
+        const outName = `${baseName}_${tag}_Anime4K.webm`;
+
+        resultFilename.textContent = outName;
+        resultSize.textContent = formatBytes(blob.size);
+        resultMime.textContent = mimeType.split(';')[0];
+        downloadBtn.href = resultObjectURL;
+        downloadBtn.download = outName;
+        resultCard.classList.remove('hidden');
+        showToast(`${tag} video rendered successfully!`, 'success');
+      };
+
+      // Begin recording and playback
+      recorder.start(250);
+      const duration = sourceVideo.duration || 1;
+      await sourceVideo.play().catch(() => {});
+
+      function renderTick() {
+        if (!isRendering) return;
+        if (cancelRequested || sourceVideo.ended) {
+          if (recorder.state !== 'inactive') recorder.stop();
+          return;
+        }
+
+        // Render upscaled frame onto hidden 4K export canvas
+        exportRenderer.render(sourceVideo, shaderState, true);
+        // Mirror upscaled preview on visible canvas
+        if (previewRenderer) previewRenderer.render(sourceVideo, shaderState, false);
+
+        frameCount++;
+        const now = performance.now();
+        const elapsedSec = (now - startTime) / 1000;
+        const pct = Math.min(99, (sourceVideo.currentTime / duration) * 100);
+        const fps = frameCount / Math.max(0.1, elapsedSec);
+        const etaSec = sourceVideo.currentTime > 0.2
+          ? (elapsedSec / (sourceVideo.currentTime / duration)) - elapsedSec
+          : 0;
+
+        renderPct.textContent = `${pct.toFixed(0)}%`;
+        renderBar.style.width = `${pct}%`;
+        renderElapsed.textContent = formatTime(elapsedSec);
+        renderEta.textContent = etaSec > 0 ? formatTime(etaSec) : '--:--';
+        renderFps.textContent = fps.toFixed(1);
+
+        requestAnimationFrame(renderTick);
+      }
+
+      requestAnimationFrame(renderTick);
+    }
+
+    renderBtn.addEventListener('click', startRender);
+    cancelRenderBtn.addEventListener('click', () => {
+      cancelRequested = true;
+      sourceVideo.pause();
+    });
+
+    // ---------- Result Preview Modal ----------
+    previewResultBtn.addEventListener('click', () => {
+      if (!resultObjectURL) return;
+      resultVideoPlayer.src = resultObjectURL;
+      resultModal.classList.remove('hidden');
+      resultVideoPlayer.play().catch(() => {});
+    });
+
+    closeModalBtn.addEventListener('click', () => {
+      resultVideoPlayer.pause();
+      resultModal.classList.add('hidden');
+    });
+    resultModal.addEventListener('click', (e) => {
+      if (e.target === resultModal) {
+        resultVideoPlayer.pause();
+        resultModal.classList.add('hidden');
+      }
+    });
+  </script>
+</body>
+</html>
